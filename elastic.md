@@ -346,7 +346,88 @@ end
 
 As you are probably aware, our users don't have a name, they have first_name and last_name, and a method that joins them. You can pass method names so `elasticsearch-rails` knows to use them when it runs. One method here that is really helpful is the `id_as_string`, because it allows me to search for user ids with a simple search form. (hint: string vs long)
 
-
-
-
 ###self.search
+
+This is the method whose return is converted into the JSON that is sent to elasticsearch. It basically generates an hash with arrays inside, carrying all the information we need to get the results we want.
+The method used in users currently looks like:
+
+```
+# this method sets the search parameters, both query and filters
+def self.search(params)
+  search_info = {
+    query: {},
+    filter: {}
+  }
+  if params[:search_text] && params[:search_text] != ""
+    query = params[:search_text]
+    search_info.merge!({
+      query: {
+        multi_match: {
+          query: query,
+          fields: ['id_as_string^15', 'name', 'email', 'authentications.provider', 'raw_email']
+        }
+      }
+    })
+  else
+    search_info.merge!({
+      query: {
+        match_all: {}
+      }
+    })
+  end
+
+  if (params[:start_date] || params[:end_date]) &&
+     (params[:start_date] != "" || params[:end_date] != "")
+    start_date = DateTime.parse(params[:start_date])
+    end_date = DateTime.parse(params[:end_date]).end_of_day
+    search_info[:filter][:bool] ||= {}
+    search_info[:filter][:bool][:must] ||= []
+    search_info[:filter][:bool][:must] |= [{ range: { created_at: { gte: start_date, lte: end_date } } }]
+  end
+
+  if params[:user_type] && params[:user_type] != ""
+    qfilter = params[:user_type]
+    search_info[:filter][:bool] ||= {}
+    search_info[:filter][:bool][:must] ||= []
+    search_info[:filter][:bool][:must] |= [{ term: { "roles" => qfilter } }]
+    if qfilter == User::ROLES[:user].to_s
+      search_info[:filter][:bool][:must] |= [{ term: { "roles_count" => qfilter.length.to_s } }]
+    end
+  end
+
+  if params[:social_type] && params[:social_type] != ""
+    qfilter = params[:social_type]
+    search_info[:filter][:bool] ||= {}
+    if qfilter == "none"
+      search_info[:filter][:bool][:must] ||= []
+      search_info[:filter][:bool][:must] |= [{ missing: { "field" => "authentications.provider" } }]
+    else
+      search_info[:filter][:bool][:must] ||= []
+      search_info[:filter][:bool][:must] |= [{ term: { "authentications.provider" => qfilter } }]
+    end
+  end
+
+  if params[:company_id] && params[:company_id] != ""
+    qfilter = params[:company_id]
+    search_info[:filter][:bool] ||= {}
+    if qfilter == "-1"
+      search_info[:filter][:bool][:should] ||= []
+      search_info[:filter][:bool][:should] |= [{ missing: { "field" => "company_id" } }]
+      search_info[:filter][:bool][:should] |= [{ term: { "company_id" => 0 } }]
+    else
+      search_info[:filter][:bool][:must] ||= []
+      search_info[:filter][:bool][:must] |= [{ term: { "company_id" => qfilter.to_i } }]
+    end
+  end
+
+  if params[:sort] && params[:sort] != ""
+    column = params[:sort].split('-').last
+    order = params[:sort].start_with?('-') ? 'desc' : 'asc'
+    search_info.merge!(sort: [ column => { order: order }])
+  else
+    search_info.merge!(sort: [ created_at: { order: :desc }])
+  end
+
+   __elasticsearch__.search(search_info)
+end
+```
