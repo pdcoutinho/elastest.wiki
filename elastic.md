@@ -342,7 +342,7 @@ def as_indexed_json(options={})
 end
 ```
 
->Note: Authentications is a nested model, it's under `include`.
+>Note: `authentications` is a nested model, it's under `include`.
 
 As you are probably aware, our users don't have a name, they have first_name and last_name, and a method that joins them. You can pass method names so `elasticsearch-rails` knows to use them when it runs. One method here that is really helpful is the `id_as_string`, because it allows me to search for user ids with a simple search form. (hint: string vs long)
 
